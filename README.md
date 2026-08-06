@@ -30,6 +30,12 @@ Terminal UI for managing git worktrees and launching your preferred coding tool 
 npm i -g opencode-worktree
 ```
 
+Or run it without a global installation using Bun:
+
+```bash
+bunx opencode-worktree
+```
+
 ## Run
 
 ```bash
