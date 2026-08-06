@@ -30,6 +30,7 @@ export const getGlobalConfigPath = (): string => {
 export const getDefaultConfig = (): Config => {
   return {
     postCreateHook: "",
+    copyFiles: [],
     openCommand: "",
     launchCommand: "opencode",
   };
@@ -86,6 +87,9 @@ export const loadGlobalConfig = (): GlobalConfig => {
       if (typeof parsed.default.postCreateHook === "string") {
         globalConfig.default.postCreateHook = parsed.default.postCreateHook;
       }
+      if (Array.isArray(parsed.default.copyFiles) && parsed.default.copyFiles.every((file: unknown) => typeof file === "string")) {
+        globalConfig.default.copyFiles = parsed.default.copyFiles;
+      }
       if (typeof parsed.default.openCommand === "string") {
         globalConfig.default.openCommand = parsed.default.openCommand;
       }
@@ -103,6 +107,9 @@ export const loadGlobalConfig = (): GlobalConfig => {
 
           if (typeof v.postCreateHook === "string") {
             repoConfig.postCreateHook = v.postCreateHook;
+          }
+          if (Array.isArray(v.copyFiles) && v.copyFiles.every((file: unknown) => typeof file === "string")) {
+            repoConfig.copyFiles = v.copyFiles;
           }
           if (typeof v.openCommand === "string") {
             repoConfig.openCommand = v.openCommand;
@@ -162,6 +169,9 @@ export const loadRepoConfig = (repoRoot: string): LoadRepoConfigResult => {
     if (repoConfig.postCreateHook !== undefined) {
       config.postCreateHook = repoConfig.postCreateHook;
     }
+    if (repoConfig.copyFiles !== undefined) {
+      config.copyFiles = repoConfig.copyFiles;
+    }
     if (repoConfig.openCommand !== undefined) {
       config.openCommand = repoConfig.openCommand;
     }
@@ -193,6 +203,9 @@ export const saveRepoConfig = (repoRoot: string, config: Config): boolean => {
 
   if (config.postCreateHook !== globalConfig.default.postCreateHook) {
     repoConfig.postCreateHook = config.postCreateHook;
+  }
+  if (JSON.stringify(config.copyFiles || []) !== JSON.stringify(globalConfig.default.copyFiles || [])) {
+    repoConfig.copyFiles = config.copyFiles;
   }
   if (config.openCommand !== globalConfig.default.openCommand) {
     repoConfig.openCommand = config.openCommand;

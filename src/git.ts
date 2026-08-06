@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { WorktreeInfo } from "./types.js";
 
 /**
@@ -182,6 +184,35 @@ export const createWorktree = (
       const error = e instanceof Error ? e.message : String(e);
       return { success: false, error };
     }
+  }
+};
+
+export type CopyFilesResult =
+  | { success: true }
+  | { success: false; error: string };
+
+export const copyWorktreeFiles = (
+  repoRoot: string,
+  worktreePath: string,
+  files: string[],
+): CopyFilesResult => {
+  try {
+    for (const file of files) {
+      const source = resolve(repoRoot, file);
+      const destination = resolve(worktreePath, file);
+      const relativeSource = relative(repoRoot, source);
+      if (isAbsolute(relativeSource) || relativeSource === ".." || relativeSource.startsWith(`..${sep}`)) {
+        return { success: false, error: `Copy path must be inside the repository: ${file}` };
+      }
+      if (!existsSync(source) || !statSync(source).isFile()) {
+        return { success: false, error: `Copy source is not a file: ${file}` };
+      }
+      mkdirSync(dirname(destination), { recursive: true });
+      copyFileSync(source, destination);
+    }
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 };
 

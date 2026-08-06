@@ -14,6 +14,7 @@ export type WorktreeInfo = {
  */
 export type Config = {
   postCreateHook?: string;
+  copyFiles?: string[];
   openCommand?: string; // Custom command to open worktree folder (e.g., "webstorm", "code")
   launchCommand?: string; // Custom command to launch instead of opencode (e.g., "cursor", "claude")
 };

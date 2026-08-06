@@ -16,6 +16,7 @@ import {
   checkoutBranch,
   createBranchFromCommit,
   createWorktree,
+  copyWorktreeFiles,
   deleteWorktree,
   getDefaultWorktreesDir,
   getHeadCommit,
@@ -106,9 +107,10 @@ class WorktreeSelector {
   private isEditingConfig = false;
   private configContainer: BoxRenderable | null = null;
   private configHookInput: InputRenderable | null = null;
+  private configCopyInput: InputRenderable | null = null;
   private configOpenInput: InputRenderable | null = null;
   private configLaunchInput: InputRenderable | null = null;
-  private configActiveField: "hook" | "open" | "launch" = "hook";
+  private configActiveField: "hook" | "copy" | "open" | "launch" = "hook";
   private repoKey: string | null = null; // Normalized git remote URL for config lookup
 
   // Branch creation state
@@ -320,8 +322,12 @@ class WorktreeSelector {
       if (key.name === "tab") {
         // Cycle between fields: hook -> open -> launch -> hook
         if (this.configActiveField === "hook") {
-          this.configActiveField = "open";
+          this.configActiveField = "copy";
           this.configHookInput?.blur();
+          this.configCopyInput?.focus();
+        } else if (this.configActiveField === "copy") {
+          this.configActiveField = "open";
+          this.configCopyInput?.blur();
           this.configOpenInput?.focus();
         } else if (this.configActiveField === "open") {
           this.configActiveField = "launch";
@@ -552,6 +558,12 @@ class WorktreeSelector {
 
     if (result.success) {
       this.setStatus(`Worktree created at ${result.path}`, "success");
+
+      const copyResult = copyWorktreeFiles(this.repoRoot, result.path, this.repoConfig.copyFiles || []);
+      if (!copyResult.success) {
+        this.setStatus(`Failed to copy files: ${copyResult.error}`, "error");
+        return;
+      }
       
       // Check for post-create hook (use already-loaded config)
       if (this.repoConfig.postCreateHook) {
@@ -775,7 +787,7 @@ class WorktreeSelector {
       left: 2,
       top: 3,
       width: 76,
-      height: 15,
+      height: 18,
       borderStyle: "single",
       borderColor: "#38BDF8",
       title,
@@ -809,12 +821,35 @@ class WorktreeSelector {
     });
     this.configContainer.add(this.configHookInput);
 
+    const copyLabel = new TextRenderable(this.renderer, {
+      id: "config-copy-label",
+      position: "absolute",
+      left: 1,
+      top: 4,
+      content: "Files to copy (comma-separated, e.g., .env, .env.local):",
+      fg: "#94A3B8",
+    });
+    this.configContainer.add(copyLabel);
+
+    this.configCopyInput = new InputRenderable(this.renderer, {
+      id: "config-copy-input",
+      position: "absolute",
+      left: 1,
+      top: 5,
+      width: 72,
+      placeholder: ".env, .env.local",
+      value: (this.repoConfig.copyFiles || []).join(", "),
+      focusedBackgroundColor: "#1E293B",
+      backgroundColor: "#1E293B",
+    });
+    this.configContainer.add(this.configCopyInput);
+
     // Open folder command field
     const openLabel = new TextRenderable(this.renderer, {
       id: "config-open-label",
       position: "absolute",
       left: 1,
-      top: 4,
+      top: 7,
       content: "Open folder command (e.g., code, webstorm):",
       fg: "#94A3B8",
     });
@@ -824,7 +859,7 @@ class WorktreeSelector {
       id: "config-open-input",
       position: "absolute",
       left: 1,
-      top: 5,
+      top: 8,
       width: 72,
       placeholder: "open (default)",
       value: this.repoConfig.openCommand || "",
@@ -838,7 +873,7 @@ class WorktreeSelector {
       id: "config-launch-label",
       position: "absolute",
       left: 1,
-      top: 7,
+      top: 10,
       content: "Launch command (e.g., cursor, claude, code):",
       fg: "#94A3B8",
     });
@@ -848,7 +883,7 @@ class WorktreeSelector {
       id: "config-launch-input",
       position: "absolute",
       left: 1,
-      top: 8,
+      top: 11,
       width: 72,
       placeholder: "opencode (default)",
       value: this.repoConfig.launchCommand || "",
@@ -869,7 +904,7 @@ class WorktreeSelector {
       id: "config-help",
       position: "absolute",
       left: 1,
-      top: 10,
+      top: 13,
       content: helpContent,
       fg: this.repoKey ? "#64748B" : "#F59E0B",
     });
@@ -897,6 +932,9 @@ class WorktreeSelector {
     if (this.configHookInput) {
       this.configHookInput.blur();
     }
+    if (this.configCopyInput) {
+      this.configCopyInput.blur();
+    }
     if (this.configOpenInput) {
       this.configOpenInput.blur();
     }
@@ -908,6 +946,7 @@ class WorktreeSelector {
       this.renderer.root.remove(this.configContainer.id);
       this.configContainer = null;
       this.configHookInput = null;
+      this.configCopyInput = null;
       this.configOpenInput = null;
       this.configLaunchInput = null;
     }
@@ -931,12 +970,16 @@ class WorktreeSelector {
     }
 
     const hookValue = (this.configHookInput?.value || "").trim();
+    const copyFiles = (this.configCopyInput?.value || "").split(",").map((file: string) => file.trim()).filter(Boolean);
     const openValue = (this.configOpenInput?.value || "").trim();
     const launchValue = (this.configLaunchInput?.value || "").trim();
     const config: Config = {};
 
     if (hookValue) {
       config.postCreateHook = hookValue;
+    }
+    if (copyFiles.length > 0) {
+      config.copyFiles = copyFiles;
     }
     if (openValue) {
       config.openCommand = openValue;
@@ -957,6 +1000,7 @@ class WorktreeSelector {
 
       const changes: string[] = [];
       if (hookValue) changes.push(`hook: "${hookValue}"`);
+      if (copyFiles.length > 0) changes.push(`copy: ${copyFiles.join(", ")}`);
       if (openValue) changes.push(`open: "${openValue}"`);
       if (launchValue) changes.push(`launch: "${launchValue}"`);
       
