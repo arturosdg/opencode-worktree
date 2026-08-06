@@ -80,12 +80,14 @@ Repositories are identified by their git remote URL (e.g., `github.com/user/repo
 {
   "default": {
     "postCreateHook": "",
+    "copyFiles": [],
     "openCommand": "",
     "launchCommand": "opencode"
   },
   "repos": {
     "github.com/user/repo": {
       "postCreateHook": "npm install",
+      "copyFiles": [".env", ".env.local"],
       "launchCommand": "cursor"
     }
   }
@@ -97,6 +99,7 @@ Repositories are identified by their git remote URL (e.g., `github.com/user/repo
 | Option | Description | Default |
 |--------|-------------|---------|
 | `postCreateHook` | Command to run after creating a worktree | none |
+| `copyFiles` | Repository-relative files copied into a new worktree before the post-create hook | `[]` |
 | `openCommand` | Command for opening worktree folders (`o` key) | system default |
 | `launchCommand` | Command to launch when selecting a worktree (`Enter` key) | `opencode` |
 
@@ -136,6 +139,14 @@ Run a command automatically after creating a new worktree. Useful for installing
 The hook output is streamed to the TUI in real-time. If the hook fails, you can choose to open the tool anyway or cancel.
 
 **Examples:** `npm install`, `bun install`, `npm install && npm run setup`
+
+### Copy files
+
+Use `copyFiles` for untracked local files that should exist in every new worktree, such as environment files. Values are explicit repository-relative file paths; directories and glob patterns are not supported.
+
+```json
+"copyFiles": [".env", ".env.local"]
+```
 
 ### Custom open command
 
