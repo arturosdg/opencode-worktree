@@ -28,7 +28,7 @@ import {
 import { isCommandAvailable, launchCommand, openInFileManager } from "./opencode.js";
 import { WorktreeInfo } from "./types.js";
 import { loadRepoConfig, saveRepoConfig, type Config } from "./config.js";
-import { runPostCreateHook, type HookResult } from "./hooks.js";
+import { normalizeHookOutput, runPostCreateHook, type HookResult } from "./hooks.js";
 
 type StatusLevel = "info" | "warning" | "error" | "success";
 
@@ -98,6 +98,7 @@ class WorktreeSelector {
   private hookOutputText: TextRenderable | null = null;
   private hookOutput: string[] = [];
   private hookAbortFn: (() => void) | null = null;
+  private hookCompleteTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingWorktreePath: string | null = null;
   private hookFailed = false;
   private hookFailureSelect: SelectRenderable | null = null;
@@ -264,11 +265,12 @@ class WorktreeSelector {
     if (key.ctrl && key.name === "c") {
       // If running hook, abort it first
       if (this.isRunningHook && this.hookAbortFn) {
+        const worktreePath = this.pendingWorktreePath;
         this.hookAbortFn();
         this.hookAbortFn = null;
         this.setStatus("Hook aborted by user.", "warning");
         this.hideHookOutput();
-        this.loadWorktrees(this.pendingWorktreePath || undefined);
+        this.loadWorktrees(worktreePath || undefined);
         this.selectElement.visible = true;
         this.selectElement.focus();
         this.instructions.content =
@@ -501,7 +503,7 @@ class WorktreeSelector {
     });
     this.inputContainer.add(this.branchInput);
 
-    this.branchInput.on(InputRenderableEvents.CHANGE, (value: string) => {
+    this.branchInput.on(InputRenderableEvents.ENTER, (value: string) => {
       this.handleCreateWorktree(value);
     });
 
@@ -621,6 +623,8 @@ class WorktreeSelector {
       },
       onComplete: (result: HookResult) => {
         this.hookAbortFn = null;
+        // Ignore completion after abort already reset the UI
+        if (!this.isRunningHook) return;
         if (result.success) {
           this.onHookSuccess();
         } else {
@@ -633,26 +637,38 @@ class WorktreeSelector {
   private updateHookOutput(): void {
     if (!this.hookOutputText) return;
 
-    // Join all output and take the last N lines that fit in the container
-    const fullOutput = this.hookOutput.join("");
+    // Keep a bounded tail of raw output so large/noisy hooks don't accumulate.
+    const MAX_RAW_BYTES = 65536;
+    let total = 0;
+    for (const chunk of this.hookOutput) {
+      total += chunk.length;
+    }
+    while (this.hookOutput.length > 1 && total - this.hookOutput[0].length > MAX_RAW_BYTES) {
+      total -= this.hookOutput[0].length;
+      this.hookOutput.shift();
+    }
+
+    const fullOutput = normalizeHookOutput(this.hookOutput.join(""));
     const lines = fullOutput.split("\n");
     const maxLines = 11; // Container height minus borders and padding
     const visibleLines = lines.slice(-maxLines);
-    
+
     this.hookOutputText.content = visibleLines.join("\n");
     this.renderer.requestRender();
   }
 
   private onHookSuccess(): void {
+    const worktreePath = this.pendingWorktreePath;
     this.setStatus("Hook completed successfully!", "success");
+    this.instructions.content = "Hook completed. Launching...";
     this.renderer.requestRender();
 
     // Brief delay to show success, then launch command
-    setTimeout(() => {
+    this.hookCompleteTimer = setTimeout(() => {
       this.hideHookOutput();
-      if (this.pendingWorktreePath) {
+      if (worktreePath) {
         this.cleanup(false);
-        launchCommand(this.pendingWorktreePath, this.repoConfig.launchCommand);
+        launchCommand(worktreePath, this.repoConfig.launchCommand);
       }
     }, 1000);
   }
@@ -664,6 +680,7 @@ class WorktreeSelector {
 
     // Add failure options to the container
     if (this.hookOutputContainer) {
+      const launchName = this.repoConfig.launchCommand || "opencode";
       this.hookFailureSelect = new SelectRenderable(this.renderer, {
         id: "hook-failure-select",
         position: "absolute",
@@ -673,8 +690,8 @@ class WorktreeSelector {
         height: 2,
         options: [
           {
-            name: "Open in opencode anyway",
-            description: "Launch opencode despite hook failure",
+            name: `Open in ${launchName} anyway`,
+            description: `Launch ${launchName} despite hook failure`,
             value: "open",
           },
           {
@@ -710,14 +727,15 @@ class WorktreeSelector {
   }
 
   private handleHookFailureChoice(choice: string): void {
-    if (choice === "open" && this.pendingWorktreePath) {
+    const worktreePath = this.pendingWorktreePath;
+    if (choice === "open" && worktreePath) {
       this.hideHookOutput();
       this.cleanup(false);
-      launchCommand(this.pendingWorktreePath, this.repoConfig.launchCommand);
+      launchCommand(worktreePath, this.repoConfig.launchCommand);
     } else {
       // Cancel - return to list
       this.hideHookOutput();
-      this.loadWorktrees(this.pendingWorktreePath || undefined);
+      this.loadWorktrees(worktreePath || undefined);
       this.selectElement.visible = true;
       this.selectElement.focus();
       this.instructions.content =
@@ -725,11 +743,17 @@ class WorktreeSelector {
     }
   }
 
-  private hideHookOutput(): void {
+  private hideHookOutput(): string | null {
+    const worktreePath = this.pendingWorktreePath;
     this.isRunningHook = false;
     this.hookFailed = false;
     this.hookOutput = [];
     this.pendingWorktreePath = null;
+
+    if (this.hookCompleteTimer) {
+      clearTimeout(this.hookCompleteTimer);
+      this.hookCompleteTimer = null;
+    }
 
     if (this.hookFailureSelect) {
       this.hookFailureSelect.blur();
@@ -741,6 +765,8 @@ class WorktreeSelector {
       this.hookOutputContainer = null;
       this.hookOutputText = null;
     }
+
+    return worktreePath;
   }
 
   // ========== Config Editor Methods ==========
@@ -1041,7 +1067,7 @@ class WorktreeSelector {
     });
     this.branchCreateContainer.add(helpText);
 
-    this.branchNameInput.on(InputRenderableEvents.CHANGE, (value: string) => {
+    this.branchNameInput.on(InputRenderableEvents.ENTER, (value: string) => {
       this.handleBranchCreate(value);
     });
 
