@@ -26,6 +26,7 @@
   },
   "scripts": {
     "dev": "bun src/cli.ts",
+    "test": "bun test",
     "build:single": "bun run script/build.ts --single",
     "build:all": "bun run script/build.ts",
     "release:publish": "bun run script/publish.ts",
